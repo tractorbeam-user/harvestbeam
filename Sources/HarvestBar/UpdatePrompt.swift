@@ -232,6 +232,18 @@ final class UpdateDriver: NSObject, SPUUserDriver, NSWindowDelegate {
         show(activate: true)
     }
 
+    /// An update that downloaded on its own and waits for quit: one click
+    /// relaunches into it now. Shown without stealing focus.
+    func showDownloadedInBackground(version: String, install: @escaping () -> Void) {
+        prompt.version = version
+        prompt.clearReplies()
+        prompt.onChoice = { choice in
+            if choice == .install { install() }
+        }
+        prompt.phase = .ready(UpdateInfo(version: version, current: Self.currentVersion, notes: nil))
+        show(activate: false)
+    }
+
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool, retryTerminatingApplication: @escaping () -> Void) {
         prompt.clearReplies()
         prompt.phase = .installing

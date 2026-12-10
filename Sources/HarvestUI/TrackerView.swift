@@ -125,11 +125,12 @@ struct TrackerView: View {
             case SectionLayout.favoritesID:
                 return TaskSection(
                     id: "favorites", title: "Favorites", systemImage: "star.fill",
-                    tasks: tracker.favoriteTasks, emptyHint: "Drag a task here, or star it, to keep it handy"
+                    tasks: sortedIfAsked(tracker.favoriteTasks, in: id),
+                    emptyHint: "Drag a task here, or star it, to keep it handy"
                 )
             case "recent":
                 return TaskSection(id: "recent", title: "Recent", systemImage: "clock.arrow.circlepath",
-                                   tasks: tileOrder.arranged(tracker.recentTasks, in: "recent"))
+                                   tasks: sortedIfAsked(tileOrder.arranged(tracker.recentTasks, in: "recent"), in: id))
             case "suggested":
                 return TaskSection(id: "suggested", title: "Suggested", systemImage: "sparkles",
                                    tasks: tileOrder.arranged(tracker.suggestedTasks, in: "suggested"))
@@ -286,10 +287,23 @@ struct TrackerView: View {
         return tilesAcross(section.id)
     }
 
+    /// A to Z by project code when the section's menu says so.
+    private func sortedIfAsked(_ tasks: [TrackableTask], in id: String) -> [TrackableTask] {
+        sectionLayout.isSortedByCode(id) ? TrackableTask.byCode(tasks) : tasks
+    }
+
     /// A tile dropped on another: Favorites keeps its own order; Recent and
     /// Suggested remember yours. Tiles from another section are ignored here
     /// (dropping on Favorites' panel adds them).
     private func dropTile(_ key: TaskKey, before target: TaskKey, in section: TaskSection) -> Bool {
+        // Dragging means you want your own order again. Favorites start from
+        // the A–Z order you see, so the tile lands where you dropped it.
+        if sectionLayout.isSortedByCode(section.id), section.tasks.contains(where: { $0.key == key }) {
+            if section.id == "favorites" {
+                for task in section.tasks { tracker.favorites.place(task.key, before: nil) }
+            }
+            sectionLayout.setSortedByCode(section.id, false)
+        }
         if section.id == "favorites" {
             tracker.favorites.place(key, before: target)
             return true
@@ -311,6 +325,14 @@ struct TrackerView: View {
             items.append(MenuChoice(sectionLayout.isSingleColumn(id) ? "Two Tiles per Row" : "One Tile per Row",
                                     systemImage: sectionLayout.isSingleColumn(id) ? "square.grid.2x2" : "list.bullet.rectangle") {
                 withAnimation(.snappy(duration: 0.25)) { sectionLayout.toggleSingleColumn(id) }
+            })
+        }
+        // Favorites and Recent can be sorted by code; Suggested keeps its ranking.
+        if id == "favorites" || id == "recent" {
+            let sorted = sectionLayout.isSortedByCode(id)
+            items.append(MenuChoice(sorted ? (id == "favorites" ? "Sort in My Order" : "Sort by Most Recent") : "Sort A–Z by Code",
+                                    systemImage: sorted ? "arrow.up.arrow.down" : "textformat.abc") {
+                withAnimation(.snappy(duration: 0.25)) { sectionLayout.setSortedByCode(id, !sorted) }
             })
         }
         items.append(MenuChoice("Move Up", systemImage: "arrow.up", isEnabled: sectionLayout.canMove(id, by: -1)) {

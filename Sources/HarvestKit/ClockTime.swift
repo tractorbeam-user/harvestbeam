@@ -45,6 +45,14 @@ public enum ClockTime {
         return ClockTimes(started: format(from), ended: format(to))
     }
 
+    /// From `start`, lasting `hours`, but ending by 11:59pm: an entry
+    /// can't run into the next day, so a length that would is cut there.
+    public static func timesWithinDay(startingAt start: String, hours: Double) -> ClockTimes? {
+        guard let from = minutes(start) else { return nil }
+        let to = min(from + Int((hours * 60).rounded()), 24 * 60 - 1)
+        return ClockTimes(started: format(from), ended: format(max(from, to)))
+    }
+
     /// From a moment on the clock, lasting `hours`.
     public static func times(from date: Date, hours: Double, calendar: Calendar = .current) -> ClockTimes? {
         let c = calendar.dateComponents([.hour, .minute], from: date)

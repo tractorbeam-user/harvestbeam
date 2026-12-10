@@ -461,8 +461,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         alert.icon = NSApp.applicationIconImage
         NSApp.activate(ignoringOtherApps: true)
         switch alert.runModal() {
-        case .alertSecondButtonReturn: Task { await tracker.removeIdleTime(seconds, keepRunning: true) }
-        case .alertThirdButtonReturn: Task { await tracker.removeIdleTime(seconds, keepRunning: false) }
+        case .alertSecondButtonReturn: Task { await tracker.removeIdleTime(seconds, keepRunning: true, entryID: entryID) }
+        case .alertThirdButtonReturn: Task { await tracker.removeIdleTime(seconds, keepRunning: false, entryID: entryID) }
         default: break
         }
     }

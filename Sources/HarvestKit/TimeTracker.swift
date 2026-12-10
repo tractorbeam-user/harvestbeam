@@ -654,22 +654,77 @@ public final class TimeTracker {
         }
     }
 
-    /// Takes time you were away off the running timer, optionally stopping it.
-    public func removeIdleTime(_ seconds: TimeInterval, keepRunning: Bool) async {
-        guard let service, let current = running else { return }
+    /// Takes time you were away off the running timer, optionally stopping
+    /// it. `entryID`, when given, is the timer that ran while you were away:
+    /// nothing changes if a different one is running now. Returns whether
+    /// the time came off.
+    ///
+    /// A timer left on overnight belongs to yesterday: its time comes off
+    /// there, and keeping on starts a fresh timer today, so this morning's
+    /// work doesn't land on yesterday.
+    @discardableResult
+    public func removeIdleTime(_ seconds: TimeInterval, keepRunning: Bool, entryID: Int? = nil) async -> Bool {
+        guard let service else { return false }
+        guard await waitUntilIdle() else {
+            errorMessage = "Harvest is still working on your last change. Try again in a moment."
+            return false
+        }
+        guard let current = running, entryID == nil || current.id == entryID, !current.isPending else { return false }
+        if let lock = current.lock {
+            errorMessage = "Can't remove time: this entry is \(lock.title.lowercased()). " + lock.detail
+            return false
+        }
+        busyKey = current.key
+        defer { busyKey = nil }
+        let today = LocalDate()
+        let continuesHere = current.spentDate == today
         do {
             let stopped = try await service.stopTimer(id: current.id)
             let hours = max(0, stopped.hours - seconds / 3600)
+            var clock: ClockTimes?
+            if tracksStartAndEnd {
+                // Harvest goes by the times on these accounts, so they must
+                // be sent, and can't run past midnight.
+                if let start = stopped.startedTime ?? current.startedTime {
+                    clock = ClockTime.timesWithinDay(startingAt: start, hours: hours)
+                } else if let started = current.timerStartedAt {
+                    let c = Calendar.current.dateComponents([.hour, .minute], from: started)
+                    clock = ClockTime.timesWithinDay(startingAt: ClockTime.format((c.hour ?? 0) * 60 + (c.minute ?? 0)), hours: hours)
+                }
+            }
             var updated = try await service.updateEntry(
                 id: stopped.id, projectID: stopped.project.id, taskID: stopped.task.id,
-                notes: stopped.notes ?? "", hours: hours, times: times(for: stopped, hours: hours)
+                notes: stopped.notes ?? "", hours: hours, times: clock
             )
-            if keepRunning { updated = try await service.restartTimer(id: updated.id) }
+            // Harvest answers with what it kept: if the time is still there,
+            // say so rather than look like it worked.
+            let removed = stopped.hours - updated.hours
+            guard removed >= min(seconds / 3600, stopped.hours) - 2.0 / 60 else {
+                if keepRunning && continuesHere { updated = try await service.restartTimer(id: updated.id) }
+                upsert(updated)
+                errorMessage = "Harvest didn't take the time off \(shortName(for: current)). Edit the entry to fix its time."
+                return false
+            }
+            var fresh: TimeEntry?
+            if keepRunning {
+                if continuesHere {
+                    updated = try await service.restartTimer(id: updated.id)
+                } else {
+                    fresh = try await service.startTimer(projectID: current.project.id, taskID: current.task.id,
+                                                          spentDate: today, notes: current.notes)
+                }
+            }
             upsert(updated)
+            if let fresh { upsert(fresh) }
             errorMessage = nil
-            record("Removed \(TimeFormat.hoursMinutes(seconds)) idle time from \(shortName(for: current))", .revert(current))
+            var undo: [UndoOp] = [.revert(current)]
+            if let fresh { undo.insert(.delete(entryID: fresh.id), at: 0) }
+            record("Removed \(TimeFormat.hoursMinutes(seconds)) idle time from \(shortName(for: current))",
+                   undo.count == 1 ? undo[0] : .group(undo))
+            return true
         } catch {
             await recover(from: error, isTimer: false)
+            return false
         }
     }
 

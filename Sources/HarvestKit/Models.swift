@@ -58,6 +58,29 @@ public struct TrackableTask: Identifiable, Hashable, Sendable {
         return (String(code), rest)
     }
 
+    /// The project code, from Harvest's code field or the name's "[CODE]".
+    public var code: String? {
+        if let projectCode, !projectCode.isEmpty { return projectCode }
+        return projectNameParts.code
+    }
+
+    /// A to Z by project code (TB-DP-01 before TB-DP-02, numbers in order),
+    /// then project name and task. Tasks without a code go after those with one.
+    public static func byCode(_ tasks: [TrackableTask]) -> [TrackableTask] {
+        tasks.sorted { a, b in
+            switch (a.code, b.code) {
+            case let (x?, y?) where x.localizedStandardCompare(y) != .orderedSame:
+                return x.localizedStandardCompare(y) == .orderedAscending
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: break
+            }
+            let pa = a.projectNameParts.name, pb = b.projectNameParts.name
+            if pa.localizedStandardCompare(pb) != .orderedSame { return pa.localizedStandardCompare(pb) == .orderedAscending }
+            return a.task.name.localizedStandardCompare(b.task.name) == .orderedAscending
+        }
+    }
+
     /// "Website Redesign · Acme Co"
     public var subtitle: String {
         [project.name, client?.name].compactMap { $0 }.joined(separator: " · ")

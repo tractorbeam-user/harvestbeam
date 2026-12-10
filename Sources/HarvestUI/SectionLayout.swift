@@ -18,11 +18,15 @@ public final class SectionLayout {
     /// Full-width sections whose tiles stack one per row instead of two.
     /// Separate from half width: this only changes the tiles inside.
     private(set) var singleColumn: Set<String> = []
+    /// Sections whose tiles are sorted A to Z by project code instead of
+    /// your own order (Favorites) or most recent first (Recent).
+    private(set) var sortedByCode: Set<String> = []
 
     private struct Saved: Codable {
         var arrangement: [String]?
         var halfWidth: [String]?
         var singleColumn: [String]?
+        var sortedByCode: [String]?
     }
 
     private init() {
@@ -31,6 +35,7 @@ public final class SectionLayout {
             arrangement = saved.arrangement ?? []
             if let half = saved.halfWidth { halfWidth = Set(half) }
             singleColumn = Set(saved.singleColumn ?? [])
+            sortedByCode = Set(saved.sortedByCode ?? [])
         }
     }
 
@@ -47,6 +52,13 @@ public final class SectionLayout {
 
     public func toggleSingleColumn(_ id: String) {
         if !singleColumn.insert(id).inserted { singleColumn.remove(id) }
+        save()
+    }
+
+    public func isSortedByCode(_ id: String) -> Bool { sortedByCode.contains(id) }
+
+    public func setSortedByCode(_ id: String, _ on: Bool) {
+        if on { sortedByCode.insert(id) } else { sortedByCode.remove(id) }
         save()
     }
 
@@ -81,7 +93,8 @@ public final class SectionLayout {
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(Saved(arrangement: order, halfWidth: halfWidth.sorted(), singleColumn: singleColumn.sorted())) {
+        if let data = try? JSONEncoder().encode(Saved(arrangement: order, halfWidth: halfWidth.sorted(), singleColumn: singleColumn.sorted(),
+                                                        sortedByCode: sortedByCode.sorted())) {
             UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         }
     }

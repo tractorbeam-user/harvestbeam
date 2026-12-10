@@ -11,9 +11,12 @@ public actor DemoHarvestService: HarvestService {
     /// `includesArchivedWork` adds an archived Northwind project with recent
     /// entries, for snapshots of how archived work looks. `reviewWeek` makes
     /// it a start-and-end account whose current week has something for each
-    /// part of the Week Review (see `reviewWeekEntries`).
-    public init(now: Date = .now, includesArchivedWork: Bool = false, reviewWeek: Bool = false) {
-        tracksStartAndEnd = reviewWeek
+    /// part of the Week Review (see `reviewWeekEntries`). `overnightTimer`
+    /// leaves the running timer going since 5pm yesterday, as if it had been
+    /// left on overnight. `startAndEndTimes` makes it a start-and-end account.
+    public init(now: Date = .now, includesArchivedWork: Bool = false, reviewWeek: Bool = false,
+                overnightTimer: Bool = false, startAndEndTimes: Bool = false) {
+        tracksStartAndEnd = reviewWeek || startAndEndTimes
         let tractorbeam = NamedRef(id: 1, name: "Tractorbeam")
         let acme = NamedRef(id: 2, name: "Acme Co")
         let northwind = NamedRef(id: 3, name: "Northwind")
@@ -109,13 +112,26 @@ public actor DemoHarvestService: HarvestService {
                 id += 1
             }
         }
-        // A timer that's been running for 47 minutes.
-        generated.append(TimeEntry(
-            id: id, spentDate: today,
-            project: NamedRef(id: 101, name: "Website Redesign"), task: design, client: tractorbeam,
-            hours: 0.78, hoursWithoutTimer: 0, notes: "Menu bar timer explorations",
-            isRunning: true, timerStartedAt: now.addingTimeInterval(-47 * 60), createdAt: now, updatedAt: now
-        ))
+        if overnightTimer {
+            // Started at 5pm yesterday and never stopped.
+            let yesterday = today.adding(days: -1)
+            let started = yesterday.date().addingTimeInterval(17 * 3600)
+            generated.append(TimeEntry(
+                id: id, spentDate: yesterday,
+                project: NamedRef(id: 101, name: "Website Redesign"), task: design, client: tractorbeam,
+                hours: now.timeIntervalSince(started) / 3600, hoursWithoutTimer: 0, notes: "Menu bar timer explorations",
+                isRunning: true, timerStartedAt: started, startedTime: tracksStartAndEnd ? "5:00pm" : nil,
+                createdAt: started, updatedAt: started
+            ))
+        } else {
+            // A timer that's been running for 47 minutes.
+            generated.append(TimeEntry(
+                id: id, spentDate: today,
+                project: NamedRef(id: 101, name: "Website Redesign"), task: design, client: tractorbeam,
+                hours: 0.78, hoursWithoutTimer: 0, notes: "Menu bar timer explorations",
+                isRunning: true, timerStartedAt: now.addingTimeInterval(-47 * 60), createdAt: now, updatedAt: now
+            ))
+        }
         if reviewWeek {
             let monday = today.startOfWeek(firstWeekday: 2)
             generated.removeAll { $0.spentDate >= monday }
@@ -222,15 +238,22 @@ public actor DemoHarvestService: HarvestService {
         try replace(id) { e in
             TimeEntry(id: e.id, spentDate: e.spentDate, project: e.project, task: e.task, client: e.client,
                       hours: e.hours, hoursWithoutTimer: e.hours, notes: e.notes, isRunning: true,
-                      timerStartedAt: .now, createdAt: e.createdAt)
+                      timerStartedAt: .now, startedTime: e.startedTime, createdAt: e.createdAt)
         }
     }
 
     public func stopTimer(id: Int) async throws -> TimeEntry {
         try replace(id) { e in
             TimeEntry(id: e.id, spentDate: e.spentDate, project: e.project, task: e.task, client: e.client,
-                      hours: (e.elapsed() / 3600).rounded(toPlaces: 2), notes: e.notes, createdAt: e.createdAt)
+                      hours: (e.elapsed() / 3600).rounded(toPlaces: 2), notes: e.notes,
+                      startedTime: e.startedTime, endedTime: e.startedTime == nil ? nil : ClockTime.format(Self.minutesNow()),
+                      createdAt: e.createdAt)
         }
+    }
+
+    private static func minutesNow() -> Int {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: .now)
+        return (c.hour ?? 0) * 60 + (c.minute ?? 0)
     }
 
     public func updateNotes(id: Int, notes: String) async throws -> TimeEntry {
@@ -245,10 +268,25 @@ public actor DemoHarvestService: HarvestService {
         guard let a = assignments.first(where: { $0.project.id == projectID }),
               let ta = a.taskAssignments.first(where: { $0.task.id == taskID })
         else { throw HarvestError.server(status: 422, message: "Unknown task") }
+        // Like Harvest: on start-and-end accounts the hours are the gap
+        // between the times, and hours sent on their own are ignored.
+        let tracks = tracksStartAndEnd
         return try replace(id) { e in
-            TimeEntry(id: e.id, spentDate: e.spentDate, project: NamedRef(id: a.project.id, name: a.project.name),
-                      task: ta.task, client: a.client, hours: hours ?? e.hours, hoursWithoutTimer: e.hoursWithoutTimer,
-                      notes: notes, isRunning: e.isRunning, timerStartedAt: e.timerStartedAt, createdAt: e.createdAt)
+            var newHours = hours ?? e.hours
+            var started = e.startedTime, ended = e.endedTime
+            if tracks, e.startedTime != nil {
+                if let times, let from = ClockTime.minutes(times.started), let to = ClockTime.minutes(times.ended) {
+                    newHours = Double(to - from) / 60
+                    started = times.started
+                    ended = times.ended
+                } else {
+                    newHours = e.hours
+                }
+            }
+            return TimeEntry(id: e.id, spentDate: e.spentDate, project: NamedRef(id: a.project.id, name: a.project.name),
+                      task: ta.task, client: a.client, hours: newHours, hoursWithoutTimer: e.hoursWithoutTimer,
+                      notes: notes, isRunning: e.isRunning, timerStartedAt: e.timerStartedAt,
+                      startedTime: started, endedTime: ended, createdAt: e.createdAt)
         }
     }
 

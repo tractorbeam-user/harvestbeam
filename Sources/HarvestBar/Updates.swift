@@ -52,6 +52,21 @@ final class Updates: NSObject, NSMenuItemValidation, SPUUpdaterDelegate {
         Beta.isBetaBuild ? [Beta.channel] : []
     }
 
+    /// "Install automatically" downloads in the background and installs on
+    /// quit. A menu bar app hardly ever quits, so on its own that can leave
+    /// someone on an old version for weeks without a word: say it's ready
+    /// and offer to relaunch now. It still installs on quit if they wait.
+    nonisolated func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                             immediateInstallationBlock: @escaping () -> Void) -> Bool {
+        // Sparkle calls this on the main thread.
+        nonisolated(unsafe) let install = immediateInstallationBlock
+        let version = item.displayVersionString
+        MainActor.assumeIsolated {
+            driver?.showDownloadedInBackground(version: version) { install() }
+        }
+        return true
+    }
+
     @objc func checkForUpdates(_ sender: Any?) {
         updater?.checkForUpdates()
     }
