@@ -7,6 +7,19 @@
     <link>https://github.com/tractorbeam-user/harvestbeam</link>
     <language>en</language>
     <item>
+      <title>Harvestbeam 1.4.1</title>
+      <pubDate>Thu, 10 Dec 2026 23:30:36 +0000</pubDate>
+      <sparkle:version>144</sparkle:version>
+      <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown"><![CDATA[**Fixes from your feedback.**
+- Remove Time on the away prompt now works when a timer ran overnight: the time comes off yesterday and today starts fresh
+- When an update has downloaded in the background, a window says it's ready and relaunches into it with one click
+- Favorites and Recent: ⋯ › Sort A–Z by Code]]></description>
+      <sparkle:fullReleaseNotesLink>https://github.com/tractorbeam-user/harvestbeam/releases/tag/v1.4.1</sparkle:fullReleaseNotesLink>
+      <enclosure url="https://github.com/tractorbeam-user/harvestbeam/releases/download/v1.4.1/Harvestbeam-1.4.1.dmg" type="application/octet-stream" sparkle:edSignature="MWn/oj06i4Dvi82JGlbXp9MdZyv+W/DXumFX+sHhP8vnIysnTlKI3rbpOsT9WY8BiBsYR0B74KvQpiWf2ixyAA==" length="9637888" />
+    </item>
+    <item>
       <title>Harvestbeam 1.4.0</title>
       <pubDate>Tue, 17 Nov 2026 18:32:29 +0000</pubDate>
       <sparkle:version>141</sparkle:version>
