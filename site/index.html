@@ -584,6 +584,9 @@ button.key.open path { transform: translateY(-2px) rotate(-20deg); }
 .fb .row .button { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
 .fb .note { font-size: 12.5px; color: var(--faint); }
 .fb .err { font-size: 13px; color: #A32D2D; }
+.fb .hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.fb .done { font-size: 15px; line-height: 1.5; padding: 18px 4px; }
+.fb .done strong { display: block; font-size: 17px; margin-bottom: 4px; }
 .fb .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 @media (max-width: 900px) {
   .changelog { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 64px; }
@@ -1048,10 +1051,11 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
         <textarea id="fb-text" name="text" placeholder="What happened, and what did you expect?"></textarea>
         <label class="sr" for="fb-email">Your email, if you'd like a reply</label>
         <input type="email" id="fb-email" name="email" placeholder="Your email, if you want a reply" autocomplete="email">
+        <input type="text" name="website" id="fb-hp" class="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
         <div class="err" id="fb-err" role="alert" hidden></div>
         <div class="row">
-          <button class="button" type="submit">Send to support</button>
-          <span class="note">Opens your email app with this filled in.</span>
+          <button class="button" type="submit" id="fb-send">Send to support</button>
+          <span class="note" id="fb-note">Goes straight to the Harvestbeam team.</span>
         </div>
       </form>
     </div>
@@ -1274,8 +1278,8 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
     }), { threshold: 0.6 }).observe(document.querySelector(".caps"));
   }
 
-  // Feedback: no server here, so the form writes the email and hands it to
-  // the visitor's mail app, addressed to support.
+  // Feedback: saved to the Notion tracker through /api/feedback. If that
+  // fails, the form writes the email and hands it to the visitor's mail app.
   const fb = $("fb"), fbText = $("fb-text"), fbErr = $("fb-err");
   fbText.addEventListener("input", () => { fbErr.hidden = true; });
   // Each kind has its own prompt; A–D pick one when you're not typing.
@@ -1292,7 +1296,7 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
   const fromApp = params.get("from") === "app" ? (params.get("v") || "app") : "";
   const wanted = kinds.find((k) => k.id === "k-" + (params.get("kind") || ""));
   if (wanted) pickKind(wanted);
-  fb.addEventListener("submit", (ev) => {
+  fb.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const text = fbText.value.trim();
     if (!text) { fbErr.textContent = "Write a few words first."; fbErr.hidden = false; fbText.focus(); return; }
@@ -1302,7 +1306,23 @@ footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: s
     const subject = `Harvestbeam ${kind.toLowerCase()}: ${first}${text.length > first.length ? "…" : ""}`;
     const where = fromApp ? `Harvestbeam ${fromApp}` : "the Harvestbeam site";
     const body = `${text}\n\n—\n${kind} from ${where}${email ? `\nReply to: ${email}` : ""}\n${navigator.userAgent}`;
-    location.href = `mailto:support@tractorbeam.com,john@tractorbeam.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    const mail = () => { location.href = `mailto:support@tractorbeam.com,john@tractorbeam.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`; };
+    const send = $("fb-send");
+    send.disabled = true; send.textContent = "Sending…";
+    try {
+      const r = await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind, note: text, email, version: fromApp, agent: navigator.userAgent, website: $("fb-hp").value }),
+      });
+      if (!r.ok) throw new Error(r.status);
+      fb.innerHTML = `<div class="done" role="status" tabindex="-1"><strong>Thanks, got it.</strong>${email ? "We'll reply to " + email.replace(/[<>&"]/g, "") + " if we need more." : "Every note gets read."}</div>`;
+      fb.querySelector(".done").focus();
+    } catch {
+      send.disabled = false; send.textContent = "Send to support";
+      $("fb-note").textContent = "Couldn't send it here, so it's opening in your email app instead.";
+      mail();
+    }
   });
 
   // Plan Day: type the sentence when it scrolls into view, then show the matches.
